@@ -407,7 +407,7 @@ function goToSettings() {
       <div v-if="showSettingsPrompt" class="rounded-md bg-yellow-500/10 border border-yellow-500/20 p-3 text-sm flex items-center justify-between gap-3">
         <div class="flex items-start gap-2 text-yellow-600 dark:text-yellow-400">
           <Icon name="lucide:alert-triangle" class="size-4 shrink-0 mt-0.5" />
-          <span>AI model not configured. Set up your API key to use natural language queries.</span>
+          <span>AI model not configured. Connect an installed AI CLI (Antigravity, Claude, Gemini, Codex) or add an API key in Settings.</span>
         </div>
         <Button size="sm" variant="outline" class="shrink-0 h-7 text-xs" @click="goToSettings">
           <Icon name="lucide:settings" class="size-3.5" />

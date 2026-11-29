@@ -651,6 +651,17 @@ impl DatabaseDriver for FirestoreDriver {
     async fn execute_query(&self, query: &str) -> Result<Vec<Value>, DriverError> {
         let (collection_name, tail) = parse_firestore_query(query)?;
 
+        if tail.is_none()
+            && (collection_name == "_collections"
+                || collection_name.eq_ignore_ascii_case("listCollections"))
+        {
+            let ids = self.list_collection_ids().await?;
+            return Ok(ids
+                .into_iter()
+                .map(|id| json!({ "collection": id }))
+                .collect());
+        }
+
         if let Some(query_str) = tail {
             let query_json: Value = serde_json::from_str(&query_str)
                 .map_err(|e| DriverError::QueryFailed(format!("Invalid query JSON: {}", e)))?;

@@ -10,6 +10,7 @@ mod database;
 mod drivers;
 mod export;
 mod data_tools;
+mod cli_llm;
 mod gemini;
 mod schema_kb;
 mod schema_diff;
@@ -1444,6 +1445,8 @@ pub fn run() {
             // LLM configuration
             commands::get_llm_config,
             commands::update_llm_config,
+            commands::detect_installed_clis,
+            commands::test_cli_provider,
             // Export
             export::export_data,
             export::get_export_columns,

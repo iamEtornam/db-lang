@@ -12,7 +12,7 @@ pub enum LlmError {
     DestructiveQuery(String),
     #[error("API request failed: {0}")]
     ApiRequestFailed(String),
-    #[error("API key not configured. Please set your API key in Settings > AI Model.")]
+    #[error("No AI CLI or API key configured. Install a supported CLI (Antigravity, Claude, Gemini, Codex) or set an API key in Settings > AI Model.")]
     ApiKeyNotFound,
     #[error("LLM provider not configured. Please configure your AI model in Settings.")]
     NotConfigured,
@@ -41,30 +41,57 @@ pub struct ClauseExplanation {
 
 // ============ LLM Provider Abstraction ============
 
-/// Get the current LLM config from database, falling back to env var for API key
+/// Get the current LLM config from database, falling back to an installed local
+/// AI CLI or environment-variable API key when no explicit config is set.
 fn get_llm_settings() -> Result<LlmConfig, LlmError> {
     let db = get_app_database().map_err(|e| LlmError::ApiRequestFailed(e.to_string()))?;
-    
+
     let config = db.get_llm_config()
         .map_err(|e| LlmError::ApiRequestFailed(e.to_string()))?;
-    
+
     match config {
-        Some(c) if !c.api_key.is_empty() => Ok(c),
+        Some(c) if crate::cli_llm::is_cli_provider(&c.provider) => {
+            if crate::cli_llm::is_cli_provider_available_sync(&c.provider, c.api_url.as_deref()) {
+                Ok(c)
+            } else {
+                Err(LlmError::NotConfigured)
+            }
+        }
+        Some(c) if c.provider == "ollama" || !c.api_key.is_empty() => Ok(c),
         Some(mut c) => {
-            // Fall back to env var if api_key is empty
+            // Fall back to env var if api_key is empty, or auto-detect an installed CLI.
             if let Ok(env_key) = std::env::var("GEMINI_API_KEY") {
                 c.api_key = env_key;
                 Ok(c)
             } else if let Ok(env_key) = std::env::var("OPENAI_API_KEY") {
                 c.api_key = env_key;
                 Ok(c)
+            } else if let Some((cli_provider, _)) = crate::cli_llm::detect_first_installed_cli_sync() {
+                Ok(LlmConfig {
+                    provider: cli_provider,
+                    model: String::new(),
+                    api_key: String::new(),
+                    api_url: None,
+                    created_at: String::new(),
+                    updated_at: String::new(),
+                })
             } else {
                 Err(LlmError::ApiKeyNotFound)
             }
         }
         None => {
-            // No config at all -- try env vars
-            if let Ok(api_key) = std::env::var("GEMINI_API_KEY") {
+            // No saved config yet: prefer an already-installed local AI CLI (zero-config),
+            // then fall back to env var API keys.
+            if let Some((cli_provider, _)) = crate::cli_llm::detect_first_installed_cli_sync() {
+                Ok(LlmConfig {
+                    provider: cli_provider,
+                    model: String::new(),
+                    api_key: String::new(),
+                    api_url: None,
+                    created_at: String::new(),
+                    updated_at: String::new(),
+                })
+            } else if let Ok(api_key) = std::env::var("GEMINI_API_KEY") {
                 Ok(LlmConfig {
                     provider: "gemini".to_string(),
                     model: default_model("gemini"),
@@ -268,9 +295,21 @@ fn parse_response_text(config: &LlmConfig, response_json: &serde_json::Value) ->
     }
 }
 
-/// Main function to call any configured LLM provider
+/// Main function to call any configured LLM provider (local CLI or HTTP API)
 async fn call_llm_api(prompt: &str) -> Result<String, LlmError> {
     let config = get_llm_settings()?;
+
+    if crate::cli_llm::is_cli_provider(&config.provider) {
+        return crate::cli_llm::call_cli_llm(
+            &config.provider,
+            &config.model,
+            config.api_url.as_deref(),
+            prompt,
+        )
+        .await
+        .map_err(LlmError::ApiRequestFailed);
+    }
+
     let url = build_api_url(&config);
     let body = build_request_body(&config, prompt);
 
@@ -447,6 +486,8 @@ Write a single SQL query that answers the question using ONLY the tables and col
 "{query}"
 
 ## Output format:
+- To list all top-level collections in the database, output:
+    _collections
 - To list every document in a collection, output the collection name only:
     Profiles
 - To filter / order / limit, output the collection name, then a dot, then a JSON object with any of these keys:
@@ -456,7 +497,7 @@ Write a single SQL query that answers the question using ONLY the tables and col
 
 Rules:
 - DO NOT generate SQL. Firestore does not understand SQL.
-- Use ONLY collection names from the list above.
+- Use ONLY collection names from the list above (or `_collections` to list collections).
 - Return ONLY the query, no markdown, no code fences, no explanation."#,
             )
         }
@@ -760,7 +801,7 @@ pub async fn translate_to_query_with_kb(
         "mssql" => "T-SQL (SQL Server) dialect.",
         "mongodb" => "MongoDB aggregation pipeline as JSON array.",
         "redis" => "Redis commands, one per line.",
-        "firestore" => "Firestore: collection name only, OR collectionName.{structuredQuery JSON}. Never SQL.",
+        "firestore" => "Firestore: `_collections` to list collections, collectionName to list docs, OR collectionName.{structuredQuery JSON}. Never SQL.",
         "firebase_rtdb" => "Realtime DB REST path syntax. Never SQL.",
         _ => "Standard SQL.",
     };
