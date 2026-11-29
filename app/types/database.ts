@@ -118,6 +118,16 @@ export interface LlmConfig {
   updated_at: string
 }
 
+export interface DetectedCli {
+  id: string
+  name: string
+  binary: string
+  installed: boolean
+  path: string | null
+  version: string | null
+  description: string
+}
+
 export interface QueryHistory {
   id: string
   connection_id: string

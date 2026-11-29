@@ -564,9 +564,13 @@ pub async fn get_llm_config() -> Result<LlmConfigView, String> {
         Ok(public_llm_config(c))
     } else {
         let now = chrono::Utc::now().to_rfc3339();
+        let (provider, model) = match crate::cli_llm::detect_first_installed_cli_sync() {
+            Some((cli_id, _)) => (cli_id, String::new()),
+            None => ("gemini".to_string(), crate::gemini::default_model("gemini")),
+        };
         Ok(public_llm_config(LlmConfig {
-            provider: "gemini".to_string(),
-            model: crate::gemini::default_model("gemini"),
+            provider,
+            model,
             api_key: String::new(),
             api_url: None,
             created_at: now.clone(),
@@ -608,6 +612,29 @@ pub async fn update_llm_config(config: UpdateLlmConfigRequest) -> Result<LlmConf
     };
     db.upsert_llm_config(&llm_config).map_err(|e| e.to_string())?;
     Ok(public_llm_config(llm_config))
+}
+
+#[command]
+pub async fn detect_installed_clis() -> Result<Vec<crate::cli_llm::DetectedCli>, String> {
+    Ok(crate::cli_llm::detect_installed_clis().await)
+}
+
+#[command]
+pub async fn test_cli_provider(
+    provider: String,
+    model: String,
+    binary_path: Option<String>,
+) -> Result<String, String> {
+    if !crate::cli_llm::is_cli_provider(&provider) {
+        return Err(format!("'{}' is not a CLI provider", provider));
+    }
+    crate::cli_llm::call_cli_llm(
+        &provider,
+        &model,
+        binary_path.as_deref(),
+        "Reply with exactly: OK",
+    )
+    .await
 }
 
 #[command]

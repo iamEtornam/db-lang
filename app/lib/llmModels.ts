@@ -1,6 +1,7 @@
 import catalog from '../../src-tauri/resources/llm-models.json'
 export const providers = catalog.providers
 export const catalogUpdatedAt = catalog.updated_at
+export const isCliProvider = (provider: string) => provider.startsWith('cli_')
 export const defaultModel = (provider: string) => providers.find(row => row.id === provider)?.models[0] ?? ''
 export function modelChoices(suggestions: string[], selected: string) {
   return [...new Set([...suggestions, ...(selected ? [selected] : [])])]
